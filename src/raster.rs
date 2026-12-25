@@ -97,6 +97,57 @@ impl Rasterizer {
         scale: i32,
     ) -> Result<Option<Damage>> {
         validate_target(pixels, width, height, cells, cols, rows)?;
+        let Some((area, [col_start, col_end, row_start, row_end])) =
+            self.changed_area(width, height, cells, previous, cols, rows, scale)?
+        else {
+            return Ok(None);
+        };
+        fill_rect(
+            pixels,
+            width,
+            height,
+            area.x,
+            area.y,
+            area.width,
+            area.height,
+            [0; 3],
+            255,
+        );
+        self.draw_region(
+            pixels, width, height, cells, cols, rows, 255, scale, col_start, col_end, row_start,
+            row_end,
+        );
+        Ok(Some(area))
+    }
+
+    /// The pixels that differ between two frames of cells.
+    #[allow(clippy::too_many_arguments)]
+    pub fn damage(
+        &self,
+        width: i32,
+        height: i32,
+        cells: &[Cell],
+        previous: &[Cell],
+        cols: i32,
+        rows: i32,
+        scale: i32,
+    ) -> Result<Option<Damage>> {
+        let changed = self.changed_area(width, height, cells, previous, cols, rows, scale)?;
+        Ok(changed.map(|(area, _)| area))
+    }
+
+    /// The bounding box of the changed cells, in pixels and as column and row ranges.
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn changed_area(
+        &self,
+        width: i32,
+        height: i32,
+        cells: &[Cell],
+        previous: &[Cell],
+        cols: i32,
+        rows: i32,
+        scale: i32,
+    ) -> Result<Option<(Damage, [i32; 4])>> {
         let count = cols.max(0) as usize * rows.max(0) as usize;
         if previous.len() < count {
             return Err(anyhow!("previous cell buffer is smaller than the frame"));
@@ -135,17 +186,15 @@ impl Rasterizer {
         if x1 <= x0 || y1 <= y0 {
             return Ok(None);
         }
-        fill_rect(pixels, width, height, x0, y0, x1 - x0, y1 - y0, [0; 3], 255);
-        self.draw_region(
-            pixels, width, height, cells, cols, rows, 255, scale, col_start, col_end, row_start,
-            row_end,
-        );
-        Ok(Some(Damage {
-            x: x0,
-            y: y0,
-            width: x1 - x0,
-            height: y1 - y0,
-        }))
+        Ok(Some((
+            Damage {
+                x: x0,
+                y: y0,
+                width: x1 - x0,
+                height: y1 - y0,
+            },
+            [col_start, col_end, row_start, row_end],
+        )))
     }
 
     #[allow(clippy::too_many_arguments)]

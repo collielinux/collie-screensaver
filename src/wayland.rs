@@ -63,6 +63,17 @@ impl KeyboardTransition {
     }
 }
 
+/// Hyprland releases a buffer once it has copied it; Niri holds the one on screen until the next
+/// commit replaces it, so drawing that next frame takes a second buffer.
+const MAX_BUFFERS: usize = 3;
+
+/// A buffer and the cells last drawn into it.
+struct Frame {
+    buffer: Buffer,
+    cells: Vec<Cell>,
+    grid: (i32, i32),
+}
+
 struct OutputSurface {
     output: wl_output::WlOutput,
     layer: LayerSurface,
@@ -72,10 +83,9 @@ struct OutputSurface {
     configured: bool,
     dirty: bool,
     frame_ready: bool,
-    buffer: Option<Buffer>,
+    /// The first is the one last committed.
+    frames: Vec<Frame>,
     buffer_size: (i32, i32),
-    rendered_cells: Vec<Cell>,
-    rendered_grid: (i32, i32),
     opaque_region: Option<(i32, i32)>,
 }
 
@@ -199,10 +209,8 @@ impl App {
             configured: false,
             dirty: true,
             frame_ready: true,
-            buffer: None,
+            frames: Vec::new(),
             buffer_size: (0, 0),
-            rendered_cells: Vec::new(),
-            rendered_grid: (0, 0),
             opaque_region: None,
         });
     }
@@ -366,42 +374,67 @@ fn present_surface(
     let height = surface.height * surface.scale;
     let stride = width * 4;
     if surface.buffer_size != (width, height) {
-        surface.buffer = None;
+        surface.frames.clear();
         surface.buffer_size = (width, height);
-        surface.rendered_cells.clear();
     }
 
-    let damage = if surface.buffer.is_none() {
-        let (buffer, canvas) = pool
-            .create_buffer(width, height, stride, wl_shm::Format::Argb8888)
-            .context("creating layer buffer")?;
-        let damage = raster_surface(rasterizer, surface, canvas, width, height, cells, cols, rows)?;
-        buffer
-            .attach_to(surface.layer.wl_surface())
-            .context("attaching layer buffer")?;
-        surface.buffer = Some(buffer);
-        damage
-    } else {
-        let Some(canvas) = pool.canvas(surface.buffer.as_ref().expect("buffer exists")) else {
-            return Ok(false);
-        };
-        let damage = raster_surface(rasterizer, surface, canvas, width, height, cells, cols, rows)?;
-        let Some(damage) = damage else {
-            surface.dirty = false;
-            return Ok(false);
-        };
-        surface
-            .buffer
-            .as_ref()
-            .expect("buffer exists")
-            .attach_to(surface.layer.wl_surface())
-            .context("attaching layer buffer")?;
-        Some(damage)
+    // What changed on screen, which is not always what changed in the buffer drawn next.
+    let damage = match surface.frames.first() {
+        Some(shown) if shown.grid == (cols, rows) && shown.cells.len() == cells.len() => rasterizer
+            .damage(
+                width,
+                height,
+                cells,
+                &shown.cells,
+                cols,
+                rows,
+                surface.scale,
+            )?,
+        _ => Some(Damage {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        }),
     };
     let Some(damage) = damage else {
         surface.dirty = false;
         return Ok(false);
     };
+
+    let free = (0..surface.frames.len())
+        .find(|&index| pool.canvas(&surface.frames[index].buffer).is_some());
+    let mut frame = match free {
+        Some(index) => surface.frames.remove(index),
+        None if surface.frames.len() < MAX_BUFFERS => {
+            let (buffer, _) = pool
+                .create_buffer(width, height, stride, wl_shm::Format::Argb8888)
+                .context("creating layer buffer")?;
+            Frame {
+                buffer,
+                cells: Vec::new(),
+                grid: (0, 0),
+            }
+        }
+        None => return Ok(false),
+    };
+    let canvas = pool.canvas(&frame.buffer).context("mapping layer buffer")?;
+    raster_frame(
+        rasterizer,
+        &mut frame,
+        canvas,
+        width,
+        height,
+        cells,
+        cols,
+        rows,
+        surface.scale,
+    )?;
+    frame
+        .buffer
+        .attach_to(surface.layer.wl_surface())
+        .context("attaching layer buffer")?;
+    surface.frames.insert(0, frame);
     update_opaque_region(compositor, surface)?;
     surface
         .layer
@@ -437,52 +470,35 @@ fn update_opaque_region(compositor: &CompositorState, surface: &mut OutputSurfac
 }
 
 #[allow(clippy::too_many_arguments)]
-fn raster_surface(
+fn raster_frame(
     rasterizer: &mut Rasterizer,
-    surface: &mut OutputSurface,
+    frame: &mut Frame,
     pixels: &mut [u8],
     width: i32,
     height: i32,
     cells: &[Cell],
     cols: i32,
     rows: i32,
-) -> Result<Option<Damage>> {
-    let can_update_incrementally = surface.rendered_grid == (cols, rows)
-        && surface.rendered_cells.len() == cells.len();
-    let damage = if can_update_incrementally {
+    scale: i32,
+) -> Result<()> {
+    if frame.grid == (cols, rows) && frame.cells.len() == cells.len() {
         rasterizer.render_delta(
             pixels,
             width,
             height,
             cells,
-            &surface.rendered_cells,
+            &frame.cells,
             cols,
             rows,
-            surface.scale,
-        )?
-    } else {
-        rasterizer.render(
-            pixels,
-            width,
-            height,
-            cells,
-            cols,
-            rows,
-            surface.scale,
+            scale,
         )?;
-        Some(Damage {
-            x: 0,
-            y: 0,
-            width,
-            height,
-        })
-    };
-    if damage.is_some() {
-        surface.rendered_cells.resize(cells.len(), Cell::default());
-        surface.rendered_cells.copy_from_slice(cells);
-        surface.rendered_grid = (cols, rows);
+    } else {
+        rasterizer.render(pixels, width, height, cells, cols, rows, scale)?;
     }
-    Ok(damage)
+    frame.cells.clear();
+    frame.cells.extend_from_slice(cells);
+    frame.grid = (cols, rows);
+    Ok(())
 }
 
 impl CompositorHandler for App {
@@ -500,8 +516,7 @@ impl CompositorHandler for App {
         {
             output.scale = factor.max(1);
             output.layer.wl_surface().set_buffer_scale(output.scale);
-            output.buffer = None;
-            output.rendered_cells.clear();
+            output.frames.clear();
             output.dirty = true;
         }
         if let Err(error) = self.ensure_animation() {
