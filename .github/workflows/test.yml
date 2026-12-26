@@ -1,0 +1,37 @@
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, "agent/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    container: ghcr.io/archlinux/archlinux:latest
+    timeout-minutes: 30
+    steps:
+      - run: >-
+          pacman -Syu --noconfirm --needed base-devel git rust libxkbcommon wayland wayland-protocols
+          fontconfig ttf-dejavu niri mesa xorg-server-xvfb libxcursor libxi libxrandr libxkbcommon-x11
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - run: make check
+      - run: cargo build --release --locked
+      - name: Keep drawing on Niri
+        run: tests/niri.sh "$(find . -path '*release/collie-screensaver' -type f | head -1)"
+      # Proof that the check above can fail: 1.4.0 stopped on its first frame.
+      - name: Catch the 1.4.0 freeze
+        run: |
+          git config --global --add safe.directory "$PWD"
+          git worktree add ../old v1.4.0
+          (cd ../old && CARGO_TARGET_DIR=target cargo build --release --locked)
+          if tests/niri.sh ../old/target/release/collie-screensaver; then
+            echo "1.4.0 did not freeze here, so this test proves nothing" >&2
+            exit 1
+          fi
