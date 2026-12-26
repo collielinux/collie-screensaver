@@ -29,7 +29,7 @@ collie-screensaver [force] [options]
 
 ## Build and test
 
-Building needs Rust, `pkg-config` and libxkbcommon. Running it needs a compositor with `wlr-layer-shell`, such as Hyprland, and a monospace font: JetBrains Mono Nerd Font, or the closest monospace font `fc-match` finds.
+Building needs Rust, `pkg-config` and libxkbcommon. Running it needs a compositor with `wlr-layer-shell`, such as Niri, and a monospace font: JetBrains Mono Nerd Font, or the closest monospace font `fc-match` finds.
 
 ```bash
 make                                  # build/rust/release/collie-screensaver
