@@ -24,6 +24,7 @@ collie-screensaver [force] [options]
 - `--include-effects LIST`, `--exclude-effects LIST`: narrow the random pick
 - `--seed N`: repeat the same effect and animation
 - `--headless --frames N --cols N --rows N`: render without a display, for tests
+- `--stream --cols N --rows N`: print the animation row by row for another program to draw, as Collie's lock screen does
 
 `--help` lists the rest.
 

@@ -6,6 +6,7 @@ use anyhow::{Context, Result, bail};
 pub struct Options {
     pub force: bool,
     pub headless: bool,
+    pub stream: bool,
     pub input_path: Option<PathBuf>,
     pub effect: Option<String>,
     pub cols: i32,
@@ -28,6 +29,7 @@ impl Default for Options {
         Self {
             force: false,
             headless: false,
+            stream: false,
             input_path: None,
             effect: None,
             cols: 0,
@@ -104,6 +106,7 @@ fn parse_from(args: impl IntoIterator<Item = String>) -> Result<Option<Options>>
                 );
             }
             "--headless" => out.headless = true,
+            "--stream" => out.stream = true,
             "--frames" => {
                 let value = int("--frames", take("--frames")?)?;
                 out.frames = value.max(0) as usize;
@@ -172,7 +175,8 @@ Frames are committed only after content invalidation and compositor readiness.
   --seed N                deterministic RNG
   --headless              no Wayland; for tests
   --frames N              headless only (default 30)
-  --cols N --rows N       headless canvas (default 80x24)
+  --stream                no Wayland; print changed rows for a program to draw
+  --cols N --rows N       headless and stream canvas (default 80x24)
 
 Input file default: ~/.config/collie/branding/screensaver.txt
 then the bundled assets/screensaver.txt.

@@ -181,6 +181,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c8d4a3bb8b1e0c1050499d1815f5ab16d04f0959b233085fb31653fbfc9d98f9"
 
 [[package]]
+name = "collie-screensaver"
+version = "1.5.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "fontdue",
+ "fs2",
+ "signal-hook",
+ "smithay-client-toolkit",
+ "ttfx",
+ "wayland-client",
+]
+
+[[package]]
 name = "colorchoice"
 version = "1.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -336,20 +350,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d1219ed1b7f229ee7104d281dd01d6802fe28bb6e95d292942c4daacdeb798c0"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "collie-screensaver"
-version = "1.4.1"
-dependencies = [
- "anyhow",
- "clap",
- "fontdue",
- "fs2",
- "signal-hook",
- "smithay-client-toolkit",
- "ttfx",
- "wayland-client",
 ]
 
 [[package]]

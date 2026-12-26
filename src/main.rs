@@ -1,7 +1,7 @@
 use std::{env, process::ExitCode};
 
 use anyhow::{Context, Result};
-use collie_screensaver::{engine::Animation, launch, options, options::Options, wayland};
+use collie_screensaver::{engine::Animation, launch, options, options::Options, stream, wayland};
 
 fn main() -> ExitCode {
     let parsed = match options::parse() {
@@ -22,6 +22,9 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    if options.stream {
+        return report(stream::run(input, options, &mut std::io::stdout().lock()).map(|()| 0));
+    }
     if options.headless {
         return report(run_headless(options, input));
     }
